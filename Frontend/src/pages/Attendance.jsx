@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths } from 'date-fns';
-import { Check, X, Calendar as CalendarIcon, Clock, User, MapPin, ChevronLeft, ChevronRight, RefreshCw, Umbrella } from 'lucide-react';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths, addDays, subDays, isToday, isSameDay } from 'date-fns';
+import { 
+  Check, X, Calendar as CalendarIcon, Clock, User, MapPin, 
+  ChevronLeft, ChevronRight, RefreshCw, Palmtree, CheckCircle2, 
+  AlertCircle, Ban, MinusCircle, CheckCheck, RotateCcw, Sparkles 
+} from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { attendanceAPI } from '../api';
 import Navbar from '../components/Navbar';
@@ -8,122 +12,108 @@ import Card from '../components/Card';
 import Button from '../components/Button';
 
 const Attendance = () => {
-  const { timetable, markAttendance, loading, fetchTimetable } = useData();
+  const { timetable, markAttendance, loading, fetchTimetable, fetchStats } = useData();
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [showCalendar, setShowCalendar] = useState(false);
   const [attendance, setAttendance] = useState({});
   const [success, setSuccess] = useState('');
+  const [error, setError] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [typeFilter, setTypeFilter] = useState('all'); // 'all', 'Lecture', 'Practical'
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all', 'Lecture', 'Practical', 'Tutorial'
   const [isHoliday, setIsHoliday] = useState(false);
   const [loadingAttendance, setLoadingAttendance] = useState(false);
   const [calendarStatus, setCalendarStatus] = useState({});
-  // Fetch daily attendance status for the current month
+
   useEffect(() => {
-    const fetchCalendarStatus = async () => {
-      const monthStart = format(startOfMonth(currentMonth), 'yyyy-MM-dd');
-      const monthEnd = format(endOfMonth(currentMonth), 'yyyy-MM-dd');
-      try {
-        const res = await attendanceAPI.getDailyStatus(monthStart, monthEnd);
-        if (res.data.success) {
-          setCalendarStatus(res.data.data);
-        }
-      } catch (err) {
-        setCalendarStatus({});
-      }
-    };
     fetchCalendarStatus();
   }, [currentMonth]);
 
+  const fetchCalendarStatus = async () => {
+    const monthStart = format(startOfMonth(currentMonth), 'yyyy-MM-dd');
+    const monthEnd = format(endOfMonth(currentMonth), 'yyyy-MM-dd');
+    try {
+      const res = await attendanceAPI.getDailyStatus(monthStart, monthEnd);
+      if (res.data.success) {
+        setCalendarStatus(res.data.data || {});
+      }
+    } catch (err) {
+      setCalendarStatus({});
+    }
+  };
+
   const selectedDay = format(selectedDate, 'EEEE');
 
-  // Convert 24-hour time to 12-hour format
   const formatTime12Hour = (time24) => {
     if (!time24) return '';
     const [hours, minutes] = time24.split(':');
     let hour = parseInt(hours, 10);
-    const min = minutes.padStart(2, '0'); // Ensure minutes are always 2 digits
+    const min = (minutes || '00').padStart(2, '0');
     const ampm = hour >= 12 ? 'PM' : 'AM';
-    
-    // Convert to 12-hour format
     hour = hour % 12;
     if (hour === 0) hour = 12;
-    
     return `${hour}:${min} ${ampm}`;
   };
 
-  // Generate calendar days
   const generateCalendarDays = () => {
     const monthStart = startOfMonth(currentMonth);
     const monthEnd = endOfMonth(currentMonth);
     const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
-    
-    // Add padding days for the start of the month
     const startDay = monthStart.getDay();
     const paddingDays = Array(startDay).fill(null);
-    
     return [...paddingDays, ...days];
   };
 
   const handleDateSelect = (date) => {
     setSelectedDate(date);
     setShowCalendar(false);
-    // Clear attendance state when date changes
-    setAttendance({});
-    setIsHoliday(false);
   };
 
-  // Load attendance for the selected date
+  const jumpToToday = () => {
+    const today = new Date();
+    setSelectedDate(today);
+    setCurrentMonth(today);
+    setShowCalendar(false);
+  };
+
   const loadAttendanceForDate = async () => {
     try {
       setLoadingAttendance(true);
+      setError('');
       const formattedDate = format(selectedDate, 'yyyy-MM-dd');
       const response = await attendanceAPI.getByDate(formattedDate);
       
-      console.log('📅 Loading attendance for:', formattedDate);
-      console.log('📝 Response:', response.data);
-      
       if (response.data.attendance && response.data.attendance.records) {
-        // Check if it's a holiday
         const isHolidayRecord = response.data.attendance.records.some(
           record => record.subject === 'Holiday' || record.status === 'holiday'
         );
         
-        console.log('🏖️ Is holiday?', isHolidayRecord);
-        console.log('📋 Records:', response.data.attendance.records);
-        
         setIsHoliday(isHolidayRecord);
         
         if (!isHolidayRecord) {
-          // Pre-populate attendance state from existing records
           const attendanceState = {};
           const daySchedule = timetable?.schedule?.find(s => s.day === selectedDay);
           
           if (daySchedule) {
             daySchedule.periods.forEach((period, index) => {
-              // Find matching record for this period
               const record = response.data.attendance.records.find(
                 r => r.subject === period.subject && r.period === `${period.startTime} - ${period.endTime}`
               );
-              
               if (record) {
                 const key = `${period.subject}-${index}`;
                 attendanceState[key] = record.status;
               }
             });
           }
-          
           setAttendance(attendanceState);
+        } else {
+          setAttendance({});
         }
       } else {
-        // No attendance record for this date, clear state
         setAttendance({});
         setIsHoliday(false);
       }
-    } catch (error) {
-      console.error('Error loading attendance for date:', error);
-      // If no attendance found (404), that's okay - just clear state
+    } catch (err) {
       setAttendance({});
       setIsHoliday(false);
     } finally {
@@ -131,94 +121,63 @@ const Attendance = () => {
     }
   };
 
-  // Fetch timetable when component mounts
   useEffect(() => {
-    console.log('Attendance page mounted, fetching timetable...');
     handleRefreshTimetable();
   }, []);
 
-  // Load attendance when date changes or timetable updates
   useEffect(() => {
     if (timetable) {
       loadAttendanceForDate();
     }
   }, [selectedDate, timetable]);
 
-  // Function to refresh timetable data
   const handleRefreshTimetable = async () => {
     setIsRefreshing(true);
-    console.log('Refreshing timetable data from database...');
     try {
       await fetchTimetable();
-      console.log('Timetable data refreshed successfully');
-      setSuccess('Timetable refreshed! Updated schedule loaded.');
-      setTimeout(() => setSuccess(''), 3000);
-    } catch (error) {
-      console.error('Error refreshing timetable:', error);
+    } catch (err) {
+      console.error('Error refreshing timetable:', err);
     } finally {
       setIsRefreshing(false);
     }
   };
 
-  // Log timetable changes
-  useEffect(() => {
-    if (timetable) {
-      console.log('Timetable loaded in Attendance page:', timetable);
-      console.log('Available days in schedule:', timetable.schedule?.map(s => s.day));
-      console.log('Subjects:', timetable.subjects?.map(s => s.name));
-      
-      // Check if any day has periods
-      const totalPeriods = timetable.schedule?.reduce((sum, day) => sum + (day.periods?.length || 0), 0) || 0;
-      console.log('Total periods across all days:', totalPeriods);
-      
-      if (totalPeriods === 0) {
-        console.warn('⚠️ Timetable has no periods scheduled! Please add periods to your timetable.');
-      }
-    } else {
-      console.log('No timetable found in Attendance page');
-    }
-  }, [timetable]);
-
   const todaySchedule = timetable?.schedule?.find(s => s.day === selectedDay);
-  
-  // Log schedule lookup
-  useEffect(() => {
-    console.log('Looking for schedule on:', selectedDay);
-    console.log('Found schedule:', todaySchedule);
-    
-    // Log first period timing specifically
-    if (todaySchedule && todaySchedule.periods.length > 0) {
-      const firstPeriod = todaySchedule.periods[0];
-      console.log('🔍 FIRST PERIOD DEBUG:');
-      console.log('  - Raw startTime:', firstPeriod.startTime);
-      console.log('  - Raw endTime:', firstPeriod.endTime);
-      console.log('  - Formatted startTime:', formatTime12Hour(firstPeriod.startTime));
-      console.log('  - Formatted endTime:', formatTime12Hour(firstPeriod.endTime));
-      console.log('  - Subject:', firstPeriod.subject);
-    }
-  }, [selectedDay, todaySchedule]);
 
-  const toggleAttendance = (subject, period) => {
-    const key = `${subject}-${period}`;
-    const currentStatus = attendance[key];
-    
-    if (currentStatus === 'present') {
-      setAttendance({ ...attendance, [key]: 'absent' });
-    } else {
-      setAttendance({ ...attendance, [key]: 'present' });
-    }
+  const setStatus = (subject, periodIndex, status) => {
+    const key = `${subject}-${periodIndex}`;
+    setAttendance(prev => ({
+      ...prev,
+      [key]: prev[key] === status ? undefined : status
+    }));
+  };
+
+  const markAll = (status) => {
+    if (!todaySchedule || isHoliday) return;
+    const newState = {};
+    todaySchedule.periods.forEach((period, index) => {
+      const key = `${period.subject}-${index}`;
+      newState[key] = status;
+    });
+    setAttendance(newState);
+  };
+
+  const clearAll = () => {
+    setAttendance({});
   };
 
   const handleHolidayToggle = () => {
-    setIsHoliday(!isHoliday);
-    if (!isHoliday) {
-      // When marking as holiday, clear all attendance
+    const nextState = !isHoliday;
+    setIsHoliday(nextState);
+    if (nextState) {
       setAttendance({});
     }
   };
 
   const handleSave = async () => {
-    // If it's a holiday, save it regardless of schedule
+    setError('');
+    setSuccess('');
+
     if (isHoliday) {
       const records = [{
         subject: 'Holiday',
@@ -234,16 +193,17 @@ const Attendance = () => {
       });
 
       if (result.success) {
-        setSuccess('Holiday marked successfully! ✅');
+        setSuccess('College holiday recorded successfully!');
         setTimeout(() => setSuccess(''), 3000);
-        // Reload attendance to ensure state is in sync
-        await loadAttendanceForDate();
+        await Promise.all([loadAttendanceForDate(), fetchCalendarStatus(), fetchStats()]);
+      } else {
+        setError(result.message || 'Failed to save holiday');
       }
       return;
     }
 
-    // For regular attendance, check if there's a schedule
     if (!todaySchedule || todaySchedule.periods.length === 0) {
+      setError('No classes scheduled for this day to save.');
       return;
     }
 
@@ -264,560 +224,492 @@ const Attendance = () => {
     });
 
     if (result.success) {
-      setSuccess('Attendance marked successfully!');
+      setSuccess('Attendance saved and analytics updated! ✨');
       setTimeout(() => setSuccess(''), 3000);
-      // Reload attendance to ensure state is in sync
-      await loadAttendanceForDate();
+      await Promise.all([loadAttendanceForDate(), fetchCalendarStatus(), fetchStats()]);
+    } else {
+      setError(result.message || 'Failed to save attendance');
     }
   };
 
   if (!timetable) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/30 dark:from-gray-900 dark:via-gray-900 dark:to-gray-800 relative overflow-hidden">
-        {/* Animated background */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute w-96 h-96 top-1/4 -right-48 bg-blue-400/10 dark:bg-blue-500/5 rounded-full blur-3xl animate-pulse"></div>
-          <div className="absolute w-96 h-96 bottom-1/4 -left-48 bg-purple-400/10 dark:bg-purple-500/5 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }}></div>
-        </div>
-        
+      <div className="min-h-screen bg-slate-50 flex flex-col">
         <Navbar />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative z-10">
-          <Card className="text-center py-16 hover:shadow-2xl transition-all duration-300">
-            <div className="relative inline-block mb-6">
-              <div className="absolute inset-0 bg-gradient-to-br from-blue-500 to-purple-500 rounded-full blur-xl opacity-30"></div>
-              <CalendarIcon className="w-20 h-20 text-gray-400 dark:text-gray-500 mx-auto relative" />
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-12">
+          <Card className="text-center py-16">
+            <div className="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 mx-auto mb-4">
+              <CalendarIcon className="w-8 h-8" />
             </div>
-            <h3 className="text-2xl font-bold text-gray-700 dark:text-gray-300 mb-3">
-              No Timetable Found
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Please create a timetable first to mark attendance
+            <h3 className="text-xl font-bold text-slate-900 mb-2">No Timetable Found</h3>
+            <p className="text-sm text-slate-500 max-w-sm mx-auto mb-6">
+              Create or import your weekly timetable first to start logging attendance.
             </p>
             <Button onClick={() => window.location.href = '/timetable'}>
-              Create Timetable
+              Set Up Timetable
             </Button>
           </Card>
-        </div>
+        </main>
       </div>
     );
   }
 
+  // Filter periods by subject type
+  const periods = todaySchedule?.periods || [];
+  const filteredPeriods = periods.filter((period) => {
+    if (typeFilter === 'all') return true;
+    const subInfo = timetable.subjects?.find(s => s.name === period.subject);
+    return subInfo?.type === typeFilter;
+  });
+
+  // Calculate day summary counts
+  let presentCount = 0;
+  let absentCount = 0;
+  let cancelledCount = 0;
+
+  periods.forEach((period, idx) => {
+    const st = attendance[`${period.subject}-${idx}`];
+    if (st === 'present') presentCount++;
+    else if (st === 'absent') absentCount++;
+    else if (st === 'cancelled') cancelledCount++;
+  });
+
+  const totalClasses = periods.length;
+  const markedClasses = presentCount + absentCount + cancelledCount;
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/20 dark:from-gray-950 dark:via-slate-900 dark:to-gray-900 relative overflow-hidden">
-      {/* Animated background */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute w-[500px] h-[500px] top-1/4 -right-48 bg-gradient-to-br from-blue-400/5 to-cyan-400/5 dark:from-blue-500/3 dark:to-cyan-500/3 rounded-full blur-3xl animate-pulse"></div>
-        <div className="absolute w-[500px] h-[500px] bottom-1/4 -left-48 bg-gradient-to-br from-purple-400/5 to-pink-400/5 dark:from-purple-500/3 dark:to-pink-500/3 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }}></div>
-        <div className="absolute w-[300px] h-[300px] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gradient-to-br from-indigo-400/3 to-violet-400/3 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }}></div>
-      </div>
-      
+    <div className="min-h-screen bg-slate-50 flex flex-col pb-16">
       <Navbar />
-      
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 relative z-10">
-        <div className="mb-10 animate-fade-in">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center space-x-4">
-              <div className="w-1.5 h-12 bg-gradient-to-b from-blue-600 via-indigo-600 to-purple-600 rounded-full shadow-lg"></div>
-              <h1 className="text-5xl sm:text-6xl font-extrabold bg-gradient-to-r from-slate-900 via-slate-800 to-slate-700 dark:from-white dark:via-slate-100 dark:to-slate-200 bg-clip-text text-transparent leading-tight tracking-tight">
-                Attendance
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                Daily Attendance
               </h1>
+              {isToday(selectedDate) && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                  Today
+                </span>
+              )}
             </div>
-            <button
-              onClick={handleRefreshTimetable}
-              disabled={isRefreshing}
-              className="group flex items-center space-x-2 px-5 py-3 bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 rounded-xl hover:border-blue-500 dark:hover:border-blue-500 transition-all shadow-md hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Refresh Timetable"
-            >
-              <RefreshCw className={`w-5 h-5 text-slate-600 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-all duration-500 ${isRefreshing ? 'animate-spin' : 'group-hover:rotate-180'}`} />
-              <span className="text-sm font-bold text-slate-700 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-blue-400">
-                {isRefreshing ? 'Refreshing...' : 'Refresh'}
-              </span>
-            </button>
+            <p className="text-sm text-slate-500 mt-1">
+              Select date, mark periods as Present, Absent, or Cancelled, then hit Save.
+            </p>
           </div>
-          <p className="text-slate-600 dark:text-slate-400 text-lg leading-relaxed ml-[26px] font-medium">
-            Track your presence with precision and style
-          </p>
+
+          {/* Quick Date Navigation Toolbar */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center bg-white border border-slate-200/90 rounded-xl p-1 shadow-xs">
+              <button
+                onClick={() => setSelectedDate(prev => subDays(prev, 1))}
+                className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                title="Previous Day"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <button
+                onClick={() => setShowCalendar(!showCalendar)}
+                className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-800 hover:text-indigo-600 transition-colors"
+              >
+                <CalendarIcon className="w-3.5 h-3.5 text-indigo-600" />
+                <span>{format(selectedDate, 'EEE, MMM d, yyyy')}</span>
+              </button>
+
+              <button
+                onClick={() => setSelectedDate(prev => addDays(prev, 1))}
+                className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                title="Next Day"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!isToday(selectedDate) && (
+              <button
+                onClick={jumpToToday}
+                className="px-3 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200/90 rounded-xl shadow-xs transition-colors"
+              >
+                Today
+              </button>
+            )}
+
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleSave}
+              disabled={loading || loadingAttendance}
+              className="gap-2 px-4 shadow-sm"
+            >
+              {loading ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving...
+                </>
+              ) : (
+                <>
+                  <Check className="w-3.5 h-3.5" /> Save Changes
+                </>
+              )}
+            </Button>
+          </div>
         </div>
 
+        {/* Alerts */}
+        {error && (
+          <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center text-rose-800 text-xs font-semibold animate-fade-in shadow-xs">
+            <AlertCircle className="w-4 h-4 text-rose-600 mr-2 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
         {success && (
-          <div className="mb-8 p-6 bg-gradient-to-r from-emerald-50 via-green-50 to-teal-50 dark:from-emerald-900/20 dark:via-green-900/20 dark:to-teal-900/20 border border-emerald-200 dark:border-emerald-800/30 rounded-2xl animate-slide-in shadow-xl backdrop-blur-sm">
-            <div className="flex items-center">
-              <div className="flex-shrink-0 w-10 h-10 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center shadow-lg">
-                <svg className="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                </svg>
+          <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center text-emerald-800 text-xs font-semibold animate-fade-in shadow-xs">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 mr-2 shrink-0" />
+            <span>{success}</span>
+          </div>
+        )}
+
+        {/* Interactive Calendar Dropdown Modal */}
+        {showCalendar && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-8 shadow-md animate-fade-in max-w-md">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <CalendarIcon className="w-4 h-4 text-indigo-600" />
+                {format(currentMonth, 'MMMM yyyy')}
+              </h3>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setCurrentMonth(prev => subMonths(prev, 1))}
+                  className="p-1 rounded-lg hover:bg-slate-100 text-slate-600"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setCurrentMonth(prev => addMonths(prev, 1))}
+                  className="p-1 rounded-lg hover:bg-slate-100 text-slate-600"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-              <span className="text-emerald-700 dark:text-emerald-300 font-semibold text-lg ml-4">{success}</span>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center text-xs mb-2 text-slate-400 font-bold uppercase tracking-wider">
+              <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1">
+              {generateCalendarDays().map((day, idx) => {
+                if (!day) return <div key={`empty-${idx}`} className="h-8" />;
+                const dateKey = format(day, 'yyyy-MM-dd');
+                const isSelected = isSameDay(day, selectedDate);
+                const dayStatus = calendarStatus[dateKey]?.status;
+
+                let indicatorDot = null;
+                if (dayStatus === 'full_present') indicatorDot = 'bg-emerald-500';
+                else if (dayStatus === 'partial') indicatorDot = 'bg-amber-500';
+                else if (dayStatus === 'absent') indicatorDot = 'bg-rose-500';
+                else if (dayStatus === 'holiday') indicatorDot = 'bg-purple-500';
+
+                return (
+                  <button
+                    key={dateKey}
+                    onClick={() => handleDateSelect(day)}
+                    className={`h-9 rounded-lg flex flex-col items-center justify-center text-xs font-semibold relative transition-all ${
+                      isSelected
+                        ? 'bg-indigo-600 text-white shadow-xs font-bold'
+                        : isToday(day)
+                        ? 'bg-blue-50 text-blue-700 font-bold border border-blue-200'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{format(day, 'd')}</span>
+                    {indicatorDot && (
+                      <span className={`w-1.5 h-1.5 rounded-full mt-0.5 ${indicatorDot} ${isSelected ? 'ring-1 ring-white' : ''}`} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Present</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> Partial</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> Absent</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-500" /> Holiday</span>
             </div>
           </div>
         )}
 
-        {/* Date Selector with Calendar */}
-        <div className="mb-8 relative">
-          <Card className="hover:shadow-2xl transition-all duration-300">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              {/* Calendar Picker */}
-              <div className="flex-1">
-                <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center uppercase tracking-wide">
-                  <CalendarIcon className="w-5 h-5 mr-2 text-blue-600 dark:text-blue-400" />
-                  Select Date
-                </label>
-                
-                {/* Calendar Toggle Button */}
-                <div className="relative">
-                  <button
-                    onClick={() => setShowCalendar(!showCalendar)}
-                    className="w-full px-6 py-4 border-2 border-gray-300 dark:border-gray-600 rounded-2xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white hover:border-blue-500 dark:hover:border-blue-500 focus:ring-4 focus:ring-blue-500/30 focus:border-blue-500 transition-all shadow-md hover:shadow-xl font-semibold text-lg text-left flex items-center justify-between group"
-                  >
-                    <span className="flex items-center space-x-3">
-                      <CalendarIcon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                      <span>{format(selectedDate, 'MMMM dd, yyyy')}</span>
-                    </span>
-                    <ChevronRight className={`w-5 h-5 transition-transform ${showCalendar ? 'rotate-90' : ''}`} />
-                  </button>
-                </div>
-              </div>
+        {/* Day Metric KPIs & Holiday Card */}
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Scheduled</span>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1">{totalClasses}</div>
+            <span className="text-xs text-slate-500 mt-0.5 block">{selectedDay} class periods</span>
+          </div>
 
-              {/* Selected Day Display */}
-              <div className="relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-500/10 via-purple-500/10 to-pink-500/10 animate-pulse"></div>
-                <div className="relative flex items-center space-x-5 px-10 py-6 bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 dark:from-blue-900/30 dark:via-purple-900/30 dark:to-pink-900/30 rounded-3xl border-2 border-blue-200/50 dark:border-blue-700/50 shadow-xl backdrop-blur-sm">
-                  <div className="relative">
-                    <div className="absolute inset-0 bg-gradient-to-br from-blue-500 to-purple-500 rounded-2xl blur-2xl opacity-40 animate-pulse"></div>
-                    <div className="relative bg-gradient-to-br from-blue-600 to-purple-600 p-3 rounded-2xl shadow-2xl">
-                      <CalendarIcon className="w-10 h-10 text-white relative" />
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-widest mb-1.5">Selected Day</p>
-                    <p className="text-3xl font-black bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent tracking-tight">{selectedDay}</p>
-                    <p className="text-sm font-semibold text-gray-600 dark:text-gray-400 mt-1">
-                      {format(selectedDate, 'MMM dd, yyyy')}
-                    </p>
-                  </div>
-                </div>
-              </div>
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider block">Present</span>
+            <div className="text-2xl font-extrabold text-emerald-600 mt-1">{presentCount}</div>
+            <span className="text-xs text-slate-500 mt-0.5 block">Attended sessions</span>
+          </div>
+
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-bold text-rose-600 uppercase tracking-wider block">Absent</span>
+            <div className="text-2xl font-extrabold text-rose-600 mt-1">{absentCount}</div>
+            <span className="text-xs text-slate-500 mt-0.5 block">Missed sessions</span>
+          </div>
+
+          {/* Holiday Toggle Card */}
+          <div className={`border rounded-2xl p-4 transition-all shadow-xs flex items-center justify-between ${
+            isHoliday 
+              ? 'bg-purple-50 border-purple-200 text-purple-900' 
+              : 'bg-white border-slate-200/80 text-slate-800'
+          }`}>
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider block flex items-center gap-1.5">
+                <Palmtree className="w-3.5 h-3.5 text-purple-600" />
+                College Holiday
+              </span>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isHoliday ? 'No classes scheduled' : 'Mark entire day off'}
+              </p>
             </div>
-          </Card>
-
-          {/* Calendar Dropdown - Outside Card */}
-          {showCalendar && (
-            <>
-              {/* Backdrop */}
-              <div 
-                className="fixed inset-0 z-[9998] bg-black/30 backdrop-blur-sm" 
-                onClick={() => setShowCalendar(false)}
-              />
-              
-              <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-lg bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 p-8 z-[9999] backdrop-blur-xl">
-                {/* Month Navigation */}
-                <div className="flex items-center justify-between mb-8">
-                  <button
-                    onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
-                    className="p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-all hover:scale-110 active:scale-95"
-                  >
-                    <ChevronLeft className="w-5 h-5 text-slate-600 dark:text-slate-400" />
-                  </button>
-                  <h3 className="text-2xl font-bold bg-gradient-to-r from-slate-900 to-slate-700 dark:from-white dark:to-slate-200 bg-clip-text text-transparent">
-                    {format(currentMonth, 'MMMM yyyy')}
-                  </h3>
-                  <button
-                    onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
-                    className="p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-all hover:scale-110 active:scale-95"
-                  >
-                    <ChevronRight className="w-5 h-5 text-slate-600 dark:text-slate-400" />
-                  </button>
-                </div>
-
-                {/* Day Labels */}
-                <div className="grid grid-cols-7 gap-3 mb-3">
-                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
-                    <div key={day} className="text-center text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      {day}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Calendar Days */}
-                <div className="grid grid-cols-7 gap-2">
-                  {generateCalendarDays().map((day, index) => {
-                    if (!day) {
-                      return <div key={`empty-${index}`} className="aspect-square" />;
-                    }
-
-                    const isSelected = isSameDay(day, selectedDate);
-                    const isToday = isSameDay(day, new Date());
-                    const isCurrentMonth = isSameMonth(day, currentMonth);
-                    let bgColor = '';
-                    if (isCurrentMonth) {
-                      const dateStr = format(day, 'yyyy-MM-dd');
-                      const status = calendarStatus[dateStr]?.status;
-                      if (status === 'full_present') bgColor = 'bg-green-400/80 dark:bg-green-600/80 text-white';
-                      else if (status === 'partial') bgColor = 'bg-yellow-300/80 dark:bg-yellow-500/80 text-white';
-                      else if (status === 'absent') bgColor = 'bg-red-400/80 dark:bg-red-600/80 text-white';
-                    }
-
-                    return (
-                      <button
-                        key={day.toISOString()}
-                        onClick={() => handleDateSelect(day)}
-                        className={`aspect-square rounded-xl font-semibold transition-all duration-300 ${
-                          isSelected
-                            ? 'bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 text-white shadow-xl scale-105 ring-4 ring-blue-500/20'
-                            : isToday
-                            ? 'bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/30 dark:to-indigo-900/30 text-blue-700 dark:text-blue-400 border-2 border-blue-500 shadow-md'
-                            : isCurrentMonth
-                            ? `${bgColor} hover:bg-slate-100 dark:hover:bg-slate-700 hover:scale-105 hover:shadow-md`
-                            : 'text-slate-400 dark:text-slate-600'
-                        }`}
-                      >
-                        {format(day, 'd')}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Quick Select Buttons */}
-                <div className="flex gap-3 mt-8 pt-6 border-t border-slate-200 dark:border-slate-700">
-                  <button
-                    onClick={() => handleDateSelect(new Date())}
-                    className="flex-1 px-5 py-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white rounded-xl font-semibold hover:shadow-xl transition-all hover:scale-105 active:scale-95"
-                  >
-                    Today
-                  </button>
-                  <button
-                    onClick={() => setShowCalendar(false)}
-                    className="px-5 py-3 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-semibold hover:bg-slate-200 dark:hover:bg-slate-600 transition-all hover:scale-105 active:scale-95"
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
+            <button
+              type="button"
+              onClick={handleHolidayToggle}
+              className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${
+                isHoliday ? 'bg-purple-600' : 'bg-slate-200'
+              }`}
+            >
+              <span className={`block w-5 h-5 rounded-full bg-white shadow-xs transform transition-transform ${
+                isHoliday ? 'translate-x-5.5' : 'translate-x-0.5'
+              }`} />
+            </button>
+          </div>
         </div>
 
-        {/* Attendance Grid */}
-        {todaySchedule && todaySchedule.periods.length > 0 ? (
-          <>
-            {/* Type Filter */}
-            <Card className="mb-6 overflow-hidden border border-slate-200/50 dark:border-slate-700/50 backdrop-blur-sm">
-              <div className="flex items-center justify-between flex-wrap gap-4">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Filter by Type</h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    {(() => {
-                      if (isHoliday) return 'Holiday - No classes scheduled';
-                      const filteredCount = todaySchedule.periods.filter((period) => {
-                        if (typeFilter === 'all') return true;
-                        const subject = timetable.subjects.find(s => s.name === period.subject);
-                        return subject?.type === typeFilter;
-                      }).length;
-                      return `Showing ${filteredCount} of ${todaySchedule.periods.length} ${filteredCount === 1 ? 'class' : 'classes'}`;
-                    })()}
-                  </p>
-                </div>
-                <div className="flex gap-3 flex-wrap">
+        {/* Holiday Banner if enabled */}
+        {isHoliday && (
+          <div className="mb-6 p-4.5 bg-gradient-to-r from-purple-50 via-indigo-50 to-purple-50 border border-purple-200 rounded-2xl shadow-xs flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+                <Palmtree className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-slate-900">College Holiday Enabled for {format(selectedDate, 'EEEE, MMMM d')}</p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Classes on this day are excused and will not count against your overall attendance record.
+                </p>
+              </div>
+            </div>
+            <Button variant="primary" size="sm" onClick={handleSave}>
+              Save Holiday
+            </Button>
+          </div>
+        )}
+
+        {/* Periods List */}
+        {!isHoliday && (
+          <Card
+            title={`${selectedDay}'s Classes (${filteredPeriods.length})`}
+            subtitle="Click Present, Absent, or Cancelled for each subject"
+            action={
+              <div className="flex items-center gap-2 flex-wrap">
+                {/* Type Filter */}
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
                   <button
-                    onClick={handleHolidayToggle}
-                    className={`group flex items-center space-x-2 px-5 py-3 rounded-xl font-semibold transition-all duration-300 hover:scale-105 active:scale-95 shadow-lg ${
-                      isHoliday
-                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-amber-500/30 scale-105 ring-2 ring-amber-500/20'
-                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 hover:text-amber-600 dark:hover:text-amber-400 hover:shadow-xl hover:ring-2 hover:ring-amber-500/20'
+                    onClick={() => setTypeFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                      typeFilter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <Umbrella className={`w-5 h-5 transition-transform ${isHoliday ? 'scale-110' : 'group-hover:scale-110'}`} />
-                    <span>{isHoliday ? 'Holiday' : 'Mark Holiday'}</span>
+                    All
                   </button>
                   <button
-                    onClick={() => { setTypeFilter('all'); setIsHoliday(false); }}
-                    disabled={isHoliday}
-                    className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 ${
-                      typeFilter === 'all' && !isHoliday
-                        ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white shadow-xl scale-105'
-                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 shadow-md'
-                    }`}
-                  >
-                    All Classes
-                  </button>
-                  <button
-                    onClick={() => { setTypeFilter('Lecture'); setIsHoliday(false); }}
-                    disabled={isHoliday}
-                    className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 ${
-                      typeFilter === 'Lecture' && !isHoliday
-                        ? 'bg-gradient-to-r from-emerald-600 to-green-600 text-white shadow-xl scale-105'
-                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 shadow-md'
+                    onClick={() => setTypeFilter('Lecture')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                      typeFilter === 'Lecture' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     Lectures
                   </button>
                   <button
-                    onClick={() => { setTypeFilter('Practical'); setIsHoliday(false); }}
-                    disabled={isHoliday}
-                    className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 ${
-                      typeFilter === 'Practical' && !isHoliday
-                        ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-xl scale-105'
-                        : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 shadow-md'
+                    onClick={() => setTypeFilter('Practical')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                      typeFilter === 'Practical' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Practicals
+                    Labs
                   </button>
                 </div>
+
+                {/* Bulk Actions */}
+                <button
+                  onClick={() => markAll('present')}
+                  className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors flex items-center gap-1"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" /> All Present
+                </button>
+                <button
+                  onClick={() => markAll('absent')}
+                  className="px-2.5 py-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> All Absent
+                </button>
+                <button
+                  onClick={clearAll}
+                  className="p-1.5 text-xs font-medium text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
+                  title="Reset Day"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
               </div>
-            </Card>
-
-            {(() => {
-              if (loadingAttendance) {
-                return (
-                  <Card className="text-center py-16 hover:shadow-2xl transition-all duration-300">
-                    <div className="relative inline-block mb-6">
-                      <RefreshCw className="w-20 h-20 text-blue-500 dark:text-blue-400 mx-auto animate-spin" />
-                    </div>
-                    <h3 className="text-2xl font-bold text-gray-700 dark:text-gray-300 mb-3">
-                      Loading Attendance...
-                    </h3>
-                    <p className="text-gray-600 dark:text-gray-400">
-                      Fetching attendance records for {format(selectedDate, 'MMMM d, yyyy')}
-                    </p>
-                  </Card>
-                );
-              }
-              
-              if (isHoliday) {
-                return (
-                  <Card className="text-center py-16 hover:shadow-2xl transition-all duration-300 bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border-2 border-amber-200 dark:border-amber-800">
-                    <div className="relative inline-block mb-6">
-                      <div className="absolute inset-0 bg-gradient-to-br from-amber-400 to-orange-500 rounded-full blur-2xl opacity-30"></div>
-                      <Umbrella className="w-20 h-20 text-amber-600 dark:text-amber-400 mx-auto relative animate-pulse" />
-                    </div>
-                    <h3 className="text-3xl font-bold text-amber-900 dark:text-amber-200 mb-3">
-                      🏖️ Holiday Marked
-                    </h3>
-                    <p className="text-amber-700 dark:text-amber-300 mb-4 text-lg">
-                      College is off on {format(selectedDate, 'MMMM d, yyyy')} ({selectedDay})
-                    </p>
-                    <p className="text-amber-600 dark:text-amber-400 text-sm mb-6">
-                      No classes scheduled - All subjects marked as holiday
-                    </p>
-                    <div className="flex justify-center">
-                      <button
-                        onClick={handleSave}
-                        disabled={loading}
-                        className="group px-8 py-4 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-600 text-white rounded-xl font-semibold shadow-xl hover:shadow-2xl transform hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center space-x-3"
-                      >
-                        {loading ? (
-                          <>
-                            <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                            <span>Saving Holiday...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Check className="w-5 h-5 transition-transform group-hover:scale-110" />
-                            <span>Save Holiday</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </Card>
-                );
-              }
-
-              const filteredPeriods = todaySchedule.periods.filter((period) => {
-                if (typeFilter === 'all') return true;
-                const subject = timetable.subjects.find(s => s.name === period.subject);
-                return subject?.type === typeFilter;
-              });
-
-              if (filteredPeriods.length === 0) {
-                return (
-                  <Card className="text-center py-16 hover:shadow-2xl transition-all duration-300">
-                    <div className="relative inline-block mb-6">
-                      <div className="absolute inset-0 bg-gradient-to-br from-gray-400 to-gray-500 rounded-full blur-2xl opacity-20"></div>
-                      <CalendarIcon className="w-20 h-20 text-gray-400 dark:text-gray-500 mx-auto relative animate-pulse" />
-                    </div>
-                    <h3 className="text-2xl font-bold text-gray-700 dark:text-gray-300 mb-3">
-                      No {typeFilter === 'all' ? 'Classes' : typeFilter + 's'} Found
-                    </h3>
-                    <p className="text-gray-600 dark:text-gray-400 mb-6">
-                      There are no {typeFilter === 'all' ? 'classes' : typeFilter.toLowerCase() + 's'} scheduled for {selectedDay}
-                    </p>
-                    <Button onClick={() => setTypeFilter('all')} variant="primary">
-                      Show All Classes
-                    </Button>
-                  </Card>
-                );
-              }
-
-              return (
-                <>
-                  <Card title={`Schedule for ${selectedDay}`} className="mb-8 overflow-hidden border border-slate-200/50 dark:border-slate-700/50 backdrop-blur-sm">
-                    <div className="space-y-4">
-                      {filteredPeriods.map((period, index) => {
+            }
+          >
+            {filteredPeriods.length > 0 ? (
+              <div className="space-y-3 pt-2">
+                {filteredPeriods.map((period, index) => {
                   const key = `${period.subject}-${index}`;
-                  const status = attendance[key];
-                  const subject = timetable.subjects.find(s => s.name === period.subject);
-                  const subjectColor = subject?.color || '#3B82F6';
-                  const subjectType = subject?.type || 'Lecture';
+                  const currentStatus = attendance[key];
+                  const subInfo = timetable.subjects?.find(s => s.name === period.subject);
+                  const subColor = subInfo?.color || '#3B82F6';
 
                   return (
                     <div
-                      key={index}
-                      className="group relative flex flex-col sm:flex-row items-start sm:items-center justify-between p-6 bg-white dark:bg-slate-800/50 rounded-2xl border-l-[6px] border border-slate-200/50 dark:border-slate-700/50 shadow-lg hover:shadow-2xl transition-all duration-500 hover:-translate-y-1 hover:scale-[1.01] backdrop-blur-sm"
-                      style={{ borderLeftColor: subjectColor }}
+                      key={key}
+                      className={`p-4 rounded-xl border transition-all ${
+                        currentStatus === 'present'
+                          ? 'bg-emerald-50/40 border-emerald-200'
+                          : currentStatus === 'absent'
+                          ? 'bg-rose-50/40 border-rose-200'
+                          : currentStatus === 'cancelled'
+                          ? 'bg-amber-50/40 border-amber-200'
+                          : 'bg-white border-slate-200/80 hover:border-slate-300'
+                      }`}
                     >
-                      {/* Animated background gradient */}
-                      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-slate-50/0 to-transparent group-hover:via-slate-50/50 dark:group-hover:via-slate-700/20 rounded-2xl transition-all duration-500"></div>
-                      
-                      {/* Glowing effect on hover */}
-                      <div 
-                        className="absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500 -z-10 blur-2xl"
-                        style={{ 
-                          background: `linear-gradient(135deg, ${subjectColor}10, transparent)`,
-                        }}
-                      ></div>
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        {/* Class Info */}
+                        <div className="flex items-start gap-3">
+                          <span
+                            className="w-3 h-3 rounded-full mt-1.5 shrink-0"
+                            style={{ backgroundColor: subColor }}
+                          />
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="text-base font-bold text-slate-900">
+                                {period.subject}
+                              </h4>
+                              {subInfo?.type && (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
+                                  {subInfo.type}
+                                </span>
+                              )}
+                              {subInfo?.code && (
+                                <span className="text-xs font-mono text-slate-400">
+                                  {subInfo.code}
+                                </span>
+                              )}
+                            </div>
 
-                      <div className="flex items-start space-x-5 flex-1 relative z-10 mb-4 sm:mb-0">
-                        {/* Subject color indicator */}
-                        <div
-                          className="w-1.5 h-20 rounded-full shadow-lg group-hover:scale-110 transition-all duration-300 flex-shrink-0"
-                          style={{ 
-                            backgroundColor: subjectColor,
-                            boxShadow: `0 8px 30px -8px ${subjectColor}80`
-                          }}
-                        ></div>
-                        
-                        <div className="flex-1 min-w-0">
-                          {/* Subject name */}
-                          <h4 className="text-xl font-bold text-slate-900 dark:text-white mb-3 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-all duration-300 break-words">
-                            {period.subject}
-                          </h4>
-                          
-                          {/* Period details */}
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            {/* Type Badge */}
-                            <span className={`inline-flex items-center px-3.5 py-1.5 rounded-lg font-bold text-sm border transition-all hover:shadow-md ${
-                              subjectType === 'Lecture' 
-                                ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 border-emerald-200/50 dark:border-emerald-800/30'
-                                : subjectType === 'Practical'
-                                ? 'bg-orange-50 dark:bg-orange-900/20 text-orange-700 dark:text-orange-300 border-orange-200/50 dark:border-orange-800/30'
-                                : 'bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 border-indigo-200/50 dark:border-indigo-800/30'
-                            }`}>
-                              {subjectType}
-                            </span>
-                            
-                            {/* Time */}
-                            <span className="inline-flex items-center bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 px-3.5 py-1.5 rounded-lg font-semibold text-sm border border-blue-200/50 dark:border-blue-800/30 transition-all hover:shadow-md">
-                              <Clock className="w-3.5 h-3.5 mr-1.5" />
-                              {formatTime12Hour(period.startTime)} - {formatTime12Hour(period.endTime)}
-                            </span>
-                            
-                            {/* Teacher */}
-                            {period.teacher && (
-                              <span className="inline-flex items-center bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300 px-3.5 py-1.5 rounded-lg font-semibold text-sm border border-purple-200/50 dark:border-purple-800/30 transition-all hover:shadow-md">
-                                <User className="w-3.5 h-3.5 mr-1.5" />
-                                {period.teacher}
+                            <div className="flex items-center gap-4 text-xs text-slate-500 mt-1 flex-wrap">
+                              <span className="flex items-center gap-1 font-medium text-slate-700">
+                                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                                {formatTime12Hour(period.startTime)} – {formatTime12Hour(period.endTime)}
                               </span>
-                            )}
-                            
-                            {/* Room */}
-                            {period.room && (
-                              <span className="inline-flex items-center bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-1.5 rounded-lg font-semibold text-sm border border-emerald-200/50 dark:border-emerald-800/30 transition-all hover:shadow-md">
-                                <MapPin className="w-3.5 h-3.5 mr-1.5" />
-                                {period.room}
-                              </span>
-                            )}
+                              {period.teacher && (
+                                <span className="flex items-center gap-1">
+                                  <User className="w-3.5 h-3.5 text-slate-400" />
+                                  {period.teacher}
+                                </span>
+                              )}
+                              {period.room && (
+                                <span className="flex items-center gap-1">
+                                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                                  {period.room}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Attendance buttons */}
-                      <div className="flex space-x-3 relative z-10 self-end sm:self-center">
-                        <button
-                          onClick={() => toggleAttendance(period.subject, index)}
-                          className={`group/btn relative p-4 rounded-xl transition-all duration-300 hover:scale-105 active:scale-95 shadow-lg ${
-                            status === 'present'
-                              ? 'bg-gradient-to-br from-emerald-500 to-green-600 text-white shadow-emerald-500/30 scale-105 ring-2 ring-emerald-500/20'
-                              : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 hover:text-emerald-600 dark:hover:text-emerald-400 hover:shadow-xl hover:ring-2 hover:ring-emerald-500/20'
-                          }`}
-                          title="Mark Present"
-                        >
-                          <Check className={`w-6 h-6 transition-transform ${status === 'present' ? 'scale-110' : 'group-hover/btn:scale-110'}`} />
-                          {status === 'present' && (
-                            <span className="absolute -top-1 -right-1 w-3 h-3 bg-white rounded-full animate-ping"></span>
-                          )}
-                        </button>
-                        
-                        <button
-                          onClick={() => {
-                            const key = `${period.subject}-${index}`;
-                            setAttendance({ ...attendance, [key]: 'absent' });
-                          }}
-                          className={`group/btn relative p-4 rounded-xl transition-all duration-300 hover:scale-105 active:scale-95 shadow-lg ${
-                            status === 'absent'
-                              ? 'bg-gradient-to-br from-red-500 to-rose-600 text-white shadow-red-500/30 scale-105 ring-2 ring-red-500/20'
-                              : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-600 dark:hover:text-red-400 hover:shadow-xl hover:ring-2 hover:ring-red-500/20'
-                          }`}
-                          title="Mark Absent"
-                        >
-                          <X className={`w-6 h-6 transition-transform ${status === 'absent' ? 'scale-110' : 'group-hover/btn:scale-110'}`} />
-                          {status === 'absent' && (
-                            <span className="absolute -top-1 -right-1 w-3 h-3 bg-white rounded-full animate-ping"></span>
-                          )}
-                        </button>
+                        {/* Three Action Pills */}
+                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                          {/* Present */}
+                          <button
+                            type="button"
+                            onClick={() => setStatus(period.subject, index, 'present')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                              currentStatus === 'present'
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Present</span>
+                          </button>
+
+                          {/* Absent */}
+                          <button
+                            type="button"
+                            onClick={() => setStatus(period.subject, index, 'absent')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                              currentStatus === 'absent'
+                                ? 'bg-rose-600 text-white shadow-xs'
+                                : 'bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-700'
+                            }`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Absent</span>
+                          </button>
+
+                          {/* Cancelled */}
+                          <button
+                            type="button"
+                            onClick={() => setStatus(period.subject, index, 'cancelled')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                              currentStatus === 'cancelled'
+                                ? 'bg-amber-500 text-white shadow-xs'
+                                : 'bg-slate-100 text-slate-700 hover:bg-amber-50 hover:text-amber-700'
+                            }`}
+                            title="Class was cancelled"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Cancelled</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
                 })}
-              </div>
-            </Card>
 
-            <div className="flex justify-end">
-              <button
-                onClick={handleSave}
-                disabled={loading}
-                className="group px-8 py-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white rounded-xl font-semibold shadow-xl hover:shadow-2xl transform hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center space-x-3"
-              >
-                {loading ? (
-                  <>
-                    <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <Check className="w-5 h-5 transition-transform group-hover:scale-110" />
-                    <span>Save Attendance</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </>
-        );
-      })()}
-          </>
-        ) : (
-          <Card className="text-center py-16 hover:shadow-2xl transition-all duration-300">
-            <div className="relative inline-block mb-6">
-              <div className="absolute inset-0 bg-gradient-to-br from-gray-400 to-gray-500 rounded-full blur-2xl opacity-20"></div>
-              <CalendarIcon className="w-20 h-20 text-gray-400 dark:text-gray-500 mx-auto relative animate-pulse" />
-            </div>
-            <h3 className="text-2xl font-bold text-gray-700 dark:text-gray-300 mb-3">
-              No Classes on {selectedDay}
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Select a different date or update your timetable
-            </p>
-            <Button onClick={() => window.location.href = '/timetable'} variant="primary">
-              Update Timetable
-            </Button>
+                {/* Bottom Save Bar */}
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-slate-100 mt-6">
+                  <span className="text-xs text-slate-500">
+                    {markedClasses} of {totalClasses} classes marked for {selectedDay}.
+                  </span>
+                  <Button variant="primary" onClick={handleSave} disabled={loading} className="gap-2 px-6">
+                    <Check className="w-4 h-4" /> Save Attendance
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center py-12">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                  <CalendarIcon className="w-6 h-6" />
+                </div>
+                <h4 className="text-sm font-bold text-slate-900">No classes scheduled for {selectedDay}</h4>
+                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                  Enjoy your day off or update your weekly timetable schedule in the Timetable Setup tab.
+                </p>
+              </div>
+            )}
           </Card>
         )}
-      </div>
+      </main>
     </div>
   );
 };

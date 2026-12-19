@@ -44,7 +44,7 @@ router.get('/', protect, async (req, res) => {
 // @access  Private
 router.post('/', protect, async (req, res) => {
   try {
-    let { name, semester, academicYear, schedule, subjects } = req.body;
+    let { name, semester, academicYear, schedule, subjects, semesterStartDate, semesterEndDate } = req.body;
 
     console.log('Received timetable data:');
     console.log('Subjects type:', typeof subjects);
@@ -77,41 +77,41 @@ router.post('/', protect, async (req, res) => {
       }
     }
 
-    console.log('Subjects:', JSON.stringify(subjects, null, 2));
-    console.log('Schedule:', JSON.stringify(schedule, null, 2));
-
     // Find existing active timetable
-    let timetable = await Timetable.findOne({ user: req.user.id, isActive: true });
+    let existingTimetable = await Timetable.findOne({ user: req.user.id, isActive: true });
+    let timetable;
 
-    if (timetable) {
-      // Update existing timetable
-      console.log('Updating existing timetable:', timetable._id);
+    const timetableDataToSave = {
+      name: name || 'My Timetable',
+      semester,
+      academicYear,
+      schedule: schedule || [],
+      subjects: subjects || [],
+      isActive: true
+    };
+
+    if (semesterStartDate) timetableDataToSave.semesterStartDate = new Date(semesterStartDate);
+    if (semesterEndDate) timetableDataToSave.semesterEndDate = new Date(semesterEndDate);
+
+    if (existingTimetable) {
+      console.log('Updating existing timetable:', existingTimetable._id);
       timetable = await Timetable.findByIdAndUpdate(
-        timetable._id,
-        {
-          name,
-          semester,
-          academicYear,
-          schedule,
-          subjects,
-          isActive: true
-        },
+        existingTimetable._id,
+        timetableDataToSave,
         { new: true, runValidators: true }
       );
-      console.log('Updated timetable');
+      
+      try {
+        await updateAttendanceAfterTimetableChange(req.user.id, existingTimetable, timetable);
+      } catch (attErr) {
+        console.warn('Attendance update sync notice:', attErr.message);
+      }
     } else {
-      // Create new timetable if none exists
       console.log('Creating new timetable');
       timetable = await Timetable.create({
         user: req.user.id,
-        name,
-        semester,
-        academicYear,
-        schedule,
-        subjects,
-        isActive: true
+        ...timetableDataToSave
       });
-      console.log('Created timetable');
     }
 
     res.status(201).json({

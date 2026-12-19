@@ -17,7 +17,8 @@ let dbConnectionPromise = null;
 // Ensure DB is connected before handling requests
 app.use(async (req, res, next) => {
   try {
-    if (!dbConnectionPromise) {
+    const mongoose = require('mongoose');
+    if (!dbConnectionPromise || mongoose.connection.readyState !== 1) {
       dbConnectionPromise = connectDB();
     }
     await dbConnectionPromise;
@@ -40,9 +41,14 @@ app.use(cors({
     // Allow requests with no origin (mobile apps, curl, etc) or same-origin requests
     if (!origin) return callback(null, true);
     
+    // Allow any localhost origin during development
+    if (/^https?:\/\/localhost(:\d+)?$/.test(origin) || /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {
+      return callback(null, true);
+    }
+
     // Allow Vercel preview and production domains
     if (origin.includes('vercel.app') || 
-        allowedOrigins.some(allowed => origin.startsWith(allowed.replace('*', '')))) {
+        allowedOrigins.some(allowed => origin.startsWith(allowed.replace('*', '').replace(/\/$/, '')))) {
       callback(null, true);
     } else {
       callback(new Error('Not allowed by CORS'));
@@ -115,8 +121,17 @@ app.use((err, req, res, next) => {
 
 // Only listen if not in serverless environment
 if (process.env.NODE_ENV !== 'production') {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`🚀 Server is running on http://localhost:${PORT}`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`❌ Port ${PORT} is already in use.`);
+      console.error(`💡 Tip: Run 'lsof -i :${PORT}' and kill the existing process, or change PORT in .env.`);
+    } else {
+      console.error('❌ Server error:', err.message);
+    }
   });
 }
 

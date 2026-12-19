@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "description": "Full-stack attendance management system",
   "private": true,
+  "scripts": {
+    "client": "npm --prefix Frontend run dev",
+    "server": "npm --prefix Backend run dev"
+  },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",
     "axios": "^1.13.2",

@@ -144,7 +144,9 @@ router.get('/me', require('../middleware/auth').protect, async (req, res) => {
         email: user.email,
         profilePicture: user.profilePicture,
         theme: user.theme,
-        authProvider: user.authProvider
+        authProvider: user.authProvider,
+        semesterStartDate: user.semesterStartDate,
+        semesterEndDate: user.semesterEndDate
       }
     });
   } catch (error) {

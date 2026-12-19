@@ -5,28 +5,44 @@ let isConnected = false;
 const connectDB = async () => {
   // If already connected, return
   if (isConnected && mongoose.connection.readyState === 1) {
-    console.log('✅ Using existing MongoDB connection');
     return;
   }
 
-  try {
-    // Set mongoose options
+  const primaryUri = process.env.MONGODB_URI;
+  const localFallbackUri = process.env.LOCAL_MONGODB_URI || 'mongodb://127.0.0.1:27017/attendance-management';
+
+  const tryConnect = async (uri, isFallback = false) => {
     mongoose.set('strictQuery', false);
-    
-    const conn = await mongoose.connect(process.env.MONGODB_URI, {
+    const conn = await mongoose.connect(uri, {
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 45000,
       maxPoolSize: 10,
     });
-    
     isConnected = true;
-    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+    console.log(`✅ MongoDB Connected (${isFallback ? 'Fallback Local' : 'Primary'}): ${conn.connection.host}`);
+    return conn;
+  };
+
+  try {
+    if (primaryUri) {
+      await tryConnect(primaryUri, false);
+      return;
+    }
   } catch (error) {
-    console.error(`❌ MongoDB Connection Error: ${error.message}`);
+    console.error(`❌ Primary MongoDB Connection Error: ${error.message}`);
+    // If primary was not local, try fallback to local MongoDB
+    if (primaryUri && !primaryUri.includes('127.0.0.1') && !primaryUri.includes('localhost')) {
+      console.log('🔄 Attempting fallback connection to local MongoDB...');
+      try {
+        await tryConnect(localFallbackUri, true);
+        return;
+      } catch (fallbackError) {
+        console.error(`❌ Local fallback connection also failed: ${fallbackError.message}`);
+      }
+    }
     console.error('⚠️  Server will continue running but database features will not work.');
-    console.error('💡 Fix: Add your IP to MongoDB Atlas whitelist or use 0.0.0.0/0');
+    console.error('💡 Fix: Ensure local MongoDB is running (brew services start mongodb-community) or add your IP to MongoDB Atlas whitelist.');
     isConnected = false;
-    // Don't exit - let server run without DB connection
   }
 };
 
